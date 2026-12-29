@@ -9,12 +9,12 @@
  *   - common-words.tsv      《现代汉语常用词表（草案）》词频表（频序号 / 词语 / 专名分类）
  *
  * 规则：
- *   - 只取纯汉字二/三/四字词；按《现代汉语常用词表》频序号升序分层
+ *   - 只取纯汉字二/三/四字词；按《现代汉语常用词表》频序号升序（越靠前越常用）
  *   - 剔除专名（人名/地名）与黑名单词，按词去重
- *   - 各词长先按词频排序，再取频序区间（0 基半开区间）：
- *       二字词 [3000, 5000) → 2000 词（10 关 × 200）
- *       三字词 [1000, 2000) → 1000 词（5 关 × 200）
- *       四字词 [1000, 2000) → 1000 词（5 关 × 200）
+ *   - 各词长按词频从最高到低取前 N 个（取需求区间下界）：
+ *       二字词前 3000 个（15 关 × 200）
+ *       三字词前 1000 个（5 关 × 200）
+ *       四字词前 1000 个（5 关 × 200）
  *   - 逐词校验 98 词库编码符合五笔词组取码规则（二 AaAbBaBb / 三 AaBaCaCb / 四 AaBaCaZa）
  *
  * 输出（src/data/generated/）：
@@ -92,12 +92,8 @@ interface WordLibraryItem {
   level: string
 }
 
-/** 各词长的词频分层区间（0 基半开区间，按该词长词频升序后的下标） */
-const BAND: Record<WordLength, { start: number; end: number }> = {
-  2: { start: 3000, end: 5000 },
-  3: { start: 1000, end: 2000 },
-  4: { start: 1000, end: 2000 },
-}
+/** 各词长按词频从高到低取用的词数（取需求区间下界：二字 3000–5000、三/四字各 1000–2000） */
+const TOP_N: Record<WordLength, number> = { 2: 3000, 3: 1000, 4: 1000 }
 
 /** 每关词数（与 stages.ts 的 S5 关卡划分保持一致） */
 const WORDS_PER_LEVEL = 200
@@ -255,14 +251,14 @@ function buildLibrary(): {
     }
 
     candidates.sort((a, b) => a.rank - b.rank || (a.word < b.word ? -1 : a.word > b.word ? 1 : 0))
-    const { start, end } = BAND[length]
-    if (candidates.length < end) {
-      throw new Error(`${length} 字词候选不足：${candidates.length}（需要 ${end}）`)
+    const take = TOP_N[length]
+    if (candidates.length < take) {
+      throw new Error(`${length} 字词候选不足：${candidates.length}（需要 ${take}）`)
     }
-    if ((end - start) % WORDS_PER_LEVEL !== 0) {
+    if (take % WORDS_PER_LEVEL !== 0) {
       throw new Error(`${length} 字词分层数量不是 ${WORDS_PER_LEVEL} 的整数倍`)
     }
-    const selected = candidates.slice(start, end)
+    const selected = candidates.slice(0, take)
     const list = words[length]
     for (const [index, item] of selected.entries()) {
       const levelNo = Math.floor(index / WORDS_PER_LEVEL) + 1
@@ -279,7 +275,7 @@ function buildLibrary(): {
       tsvRows.push(`${row.text}\t${row.code}\t${row.length}\t${row.rank}\t${row.level}`)
     }
     summaryParts.push(
-      `${length} 字词 ${list.length}（频序区间 [${start}, ${end})，词频序 ${selected[0].rank}–${selected[selected.length - 1].rank}）`,
+      `${length} 字词 ${list.length}（按词频取前 ${take}，频序号 ${selected[0].rank}–${selected[selected.length - 1].rank}）`,
     )
   }
 

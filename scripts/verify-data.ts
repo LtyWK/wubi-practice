@@ -164,7 +164,7 @@ function verify(scheme: Scheme): boolean {
   // ⑤ 词组练习库：数量 / 词长 / 纯汉字 / 去重 / 黑名单 / 98 编码校验
   const wordIssues: string[] = []
   const EXPECT: { key: 'words2' | 'words3' | 'words4'; count: number; length: number }[] = [
-    { key: 'words2', count: 2000, length: 2 },
+    { key: 'words2', count: 3000, length: 2 },
     { key: 'words3', count: 1000, length: 3 },
     { key: 'words4', count: 1000, length: 4 },
   ]

@@ -294,7 +294,7 @@ export interface SaveV2 {
 
 /** 词组练习库（由 scripts/build-words.ts 基于 RIME98 词库与词频分层生成） */
 export interface WordsTable {
-  /** 常用二字词（词频升序，2000 词） */
+  /** 常用二字词（词频升序，3000 词） */
   words2: string[]
   /** 常用三字词（词频升序，1000 词） */
   words3: string[]
