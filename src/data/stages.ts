@@ -118,14 +118,30 @@ const ALL_KEYS = [...HENG, ...SHU, ...PIE, ...NA, ...ZHE]
 
 /** S5 词组爬坡：词库按 200 词一关切分（与 scripts/build-words.ts 的分层词库对齐） */
 const WORD_CLIMB_SOURCES = [
-  { length: 2, label: '二', source: 'words2', total: 2000 },
+  { length: 2, label: '二', source: 'words2', total: 3000 },
   { length: 3, label: '三', source: 'words3', total: 1000 },
   { length: 4, label: '四', source: 'words4', total: 1000 },
 ] as const
 const WORD_CLIMB_LEVEL_SIZE = 200
-const CN_ORDINALS = ['一', '二', '三', '四', '五', '六', '七', '八', '九', '十']
+const CN_ORDINALS = [
+  '一',
+  '二',
+  '三',
+  '四',
+  '五',
+  '六',
+  '七',
+  '八',
+  '九',
+  '十',
+  '十一',
+  '十二',
+  '十三',
+  '十四',
+  '十五',
+]
 
-/** 生成 S5 词组爬坡关卡：常用二字词200 ×10、常用三字词200 ×5、常用四字词200 ×5 */
+/** 生成 S5 词组爬坡关卡：常用二字词200 ×15、常用三字词200 ×5、常用四字词200 ×5 */
 function wordClimbLevels(): LevelConfig[] {
   const levels: LevelConfig[] = []
   for (const group of WORD_CLIMB_SOURCES) {
@@ -154,7 +170,7 @@ function wordClimbLevels(): LevelConfig[] {
 }
 
 /**
- * V3 关卡体系：6 阶段 / 55 小关。
+ * V3 关卡体系：6 阶段 / 60 小关。
  *
  * 训练量设计依据（单次练习约 3–6 分钟，达到有效肌肉记忆时长）：
  * - 字根关：单区 200 题（每键约 40 次）；全键位综合 300 题（每键约 12 次）
@@ -165,8 +181,8 @@ function wordClimbLevels(): LevelConfig[] {
  * - S2 通关速度门槛整体控制在 20–30 字/分（新手友好，随关卡推进递增）
  * - S3 识别码关：全码基础各 100 题；识别码分型按 86/98 池较大值定题量（250/210/170），随机取样即可
  * - S4 常用字爬坡：5 关 × 700 字，10 字一组、速度档 35/50/70（默认 50），逐组推进并保存进度
- * - S5 词组爬坡：按词长与词频分层词库（二字 2000 / 三字 1000 / 四字 1000）每 200 词一关，
- *   共 20 关（二字 10、三字 5、四字 5），10 词一组，词组以空格分隔流式显示
+ * - S5 词组爬坡：按词长与词频分层词库（高频二字 3000 / 三字 1000 / 四字 1000）每 200 词一关，
+ *   共 25 关（二字 15、三字 5、四字 5），10 词一组，词组以空格分隔流式显示
  * - S6 挑战关：限时冲刺 / 逐段提速 / 耐力 / 无尽 / 公文 / 混合段落
  * - 教学关（intro）：纯阅读，阅读完毕即达标
  *

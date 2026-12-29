@@ -25,10 +25,10 @@ const TYPING_LEVELS: LevelConfig[] = ALL_LEVELS.filter((level) => level.type ===
 /** climb 数据源的规定长度（实际数据由 scripts/verify-data.ts 校验；words-mix 为词表合计） */
 const TYPING_SOURCE_LENGTH: Record<string, number> = {
   common3500: 3500,
-  words2: 2000,
+  words2: 3000,
   words3: 1000,
   words4: 1000,
-  'words-mix': 4000,
+  'words-mix': 5000,
 }
 const CLIMB_LEVELS: LevelConfig[] = TYPING_LEVELS.filter(
   (level) => level.typing?.mode === 'climb',
@@ -73,11 +73,11 @@ describe('关卡配置一致性', () => {
 describe('跟打器关卡配置一致性', () => {
   // 跟打器数据（common3500/words/articles）与输入方案无关，但沿用项目惯例两套方案各校验一遍
   for (const scheme of SCHEMES) {
-    it(`6 阶段 55 关且 id 全局唯一 [${scheme}]`, () => {
-      expect(STAGES.map((stage) => stage.levels.length)).toEqual([7, 10, 7, 5, 20, 6])
-      expect(ALL_LEVELS).toHaveLength(55)
-      expect(new Set(ALL_LEVELS.map((level) => level.id)).size).toBe(55)
-      expect(TYPING_LEVELS).toHaveLength(31)
+    it(`6 阶段 60 关且 id 全局唯一 [${scheme}]`, () => {
+      expect(STAGES.map((stage) => stage.levels.length)).toEqual([7, 10, 7, 5, 25, 6])
+      expect(ALL_LEVELS).toHaveLength(60)
+      expect(new Set(ALL_LEVELS.map((level) => level.id)).size).toBe(60)
+      expect(TYPING_LEVELS).toHaveLength(36)
     })
 
     it(`typing 关必填 mode/source [${scheme}]`, () => {
@@ -90,7 +90,7 @@ describe('跟打器关卡配置一致性', () => {
     })
 
     it(`climb 关组参数与切片范围合法 [${scheme}]`, () => {
-      expect(CLIMB_LEVELS).toHaveLength(25)
+      expect(CLIMB_LEVELS).toHaveLength(30)
       for (const level of CLIMB_LEVELS) {
         const cfg = level.typing
         if (!cfg) throw new Error(`${level.id} 缺少 typing 配置`)
