@@ -25,10 +25,10 @@ const TYPING_LEVELS: LevelConfig[] = ALL_LEVELS.filter((level) => level.type ===
 /** climb 数据源的规定长度（实际数据由 scripts/verify-data.ts 校验；words-mix 为词表合计） */
 const TYPING_SOURCE_LENGTH: Record<string, number> = {
   common3500: 3500,
-  words2: 1000,
-  words3: 200,
-  words4: 200,
-  'words-mix': 1400,
+  words2: 2000,
+  words3: 1000,
+  words4: 1000,
+  'words-mix': 4000,
 }
 const CLIMB_LEVELS: LevelConfig[] = TYPING_LEVELS.filter(
   (level) => level.typing?.mode === 'climb',
@@ -73,11 +73,11 @@ describe('关卡配置一致性', () => {
 describe('跟打器关卡配置一致性', () => {
   // 跟打器数据（common3500/words/articles）与输入方案无关，但沿用项目惯例两套方案各校验一遍
   for (const scheme of SCHEMES) {
-    it(`6 阶段 43 关且 id 全局唯一 [${scheme}]`, () => {
-      expect(STAGES.map((stage) => stage.levels.length)).toEqual([7, 10, 7, 8, 5, 6])
-      expect(ALL_LEVELS).toHaveLength(43)
-      expect(new Set(ALL_LEVELS.map((level) => level.id)).size).toBe(43)
-      expect(TYPING_LEVELS).toHaveLength(19)
+    it(`6 阶段 55 关且 id 全局唯一 [${scheme}]`, () => {
+      expect(STAGES.map((stage) => stage.levels.length)).toEqual([7, 10, 7, 5, 20, 6])
+      expect(ALL_LEVELS).toHaveLength(55)
+      expect(new Set(ALL_LEVELS.map((level) => level.id)).size).toBe(55)
+      expect(TYPING_LEVELS).toHaveLength(31)
     })
 
     it(`typing 关必填 mode/source [${scheme}]`, () => {
@@ -90,7 +90,7 @@ describe('跟打器关卡配置一致性', () => {
     })
 
     it(`climb 关组参数与切片范围合法 [${scheme}]`, () => {
-      expect(CLIMB_LEVELS).toHaveLength(9)
+      expect(CLIMB_LEVELS).toHaveLength(25)
       for (const level of CLIMB_LEVELS) {
         const cfg = level.typing
         if (!cfg) throw new Error(`${level.id} 缺少 typing 配置`)
@@ -107,61 +107,19 @@ describe('跟打器关卡配置一致性', () => {
         expect(Number.isInteger(groupSpeed), `${level.id} groupSpeed`).toBe(true)
         expect(groupSpeed, `${level.id} groupSpeed`).toBeGreaterThan(0)
 
-        // words3/words4 允许省略 range（缺省为全量 200）；common3500/words2 必须显式切片
-        if (cfg.source === 'common3500' || cfg.source === 'words2') {
-          expect(cfg.range, `${level.id} 缺少 range`).toBeDefined()
-        }
+        // 所有 climb 关均显式切片（S4 每关 700 字、S5 每关 200 词）
+        expect(cfg.range, `${level.id} 缺少 range`).toBeDefined()
         const [start, end] = cfg.range ?? [0, sourceLength]
         expect(Number.isInteger(start), `${level.id} range.start`).toBe(true)
         expect(Number.isInteger(end), `${level.id} range.end`).toBe(true)
         expect(start, `${level.id} range.start`).toBeGreaterThanOrEqual(0)
         expect(start, `${level.id} range.start < end`).toBeLessThan(end)
         expect(end, `${level.id} range.end 超出数据源`).toBeLessThanOrEqual(sourceLength)
-      }
-    })
-
-    it(`综合抽样关（marathon 数组源）字段齐全 [${scheme}]`, () => {
-      const sampled = TYPING_LEVELS.filter((level) => level.typing?.sample !== undefined)
-      expect(sampled.map((level) => level.id).sort()).toEqual([
-        's4-common-mix',
-        's4-common-mix-low',
-        's4-common-mix-mid',
-        's5-words-mix',
-      ])
-      for (const level of sampled) {
-        const cfg = level.typing
-        if (!cfg) throw new Error(`${level.id} 缺少 typing 配置`)
-        expect(cfg.mode, level.id).toBe('marathon')
-        // 常用字综合关按常用程度分段抽样，词组综合关覆盖全池
-        const sourceLength = TYPING_SOURCE_LENGTH[cfg.source]
-        if (sourceLength === undefined) throw new Error(`${level.id} 数据源无长度定义`)
-        if (cfg.source === 'common3500') {
-          expect(cfg.range, `${level.id} 缺少频段 range`).toBeDefined()
-          const [start, end] = cfg.range ?? [0, sourceLength]
-          expect(start, `${level.id} range.start`).toBeGreaterThanOrEqual(0)
-          expect(start, `${level.id} range.start < end`).toBeLessThan(end)
-          expect(end, `${level.id} range.end 超出数据源`).toBeLessThanOrEqual(sourceLength)
-        } else {
-          expect(cfg.range, `${level.id} 抽样关不应有 range`).toBeUndefined()
+        if (cfg.source !== 'common3500') {
+          expect(end - start, `${level.id} 每关词数`).toBe(200)
+          expect(level.length, `${level.id} 关卡长度`).toBe(200)
         }
-        const poolSize = cfg.range ? cfg.range[1] - cfg.range[0] : sourceLength
-        expect(Number.isInteger(cfg.sample), `${level.id} sample 应为整数`).toBe(true)
-        expect(cfg.sample ?? 0, `${level.id} sample`).toBeGreaterThan(0)
-        expect(cfg.sample ?? 0, `${level.id} sample 超出抽样范围`).toBeLessThanOrEqual(poolSize)
-        expect(level.require.speed, `${level.id} require.speed`).toBeGreaterThan(0)
-        expect(level.require.accuracy, `${level.id} require.accuracy`).toBeGreaterThan(0)
       }
-
-      // 常用字综合上/中/下应连续且完整覆盖 3500 常用字
-      const commonRanges = sampled
-        .filter((level) => level.typing?.source === 'common3500')
-        .map((level) => level.typing?.range)
-        .sort((a, b) => (a?.[0] ?? 0) - (b?.[0] ?? 0))
-      expect(commonRanges).toEqual([
-        [0, 1167],
-        [1167, 2334],
-        [2334, 3500],
-      ])
     })
 
     it(`article 源引用的篇目均存在 [${scheme}]`, async () => {
@@ -230,13 +188,7 @@ describe('跟打器关卡配置一致性', () => {
             break
         }
       }
-      expect([...modes].sort()).toEqual([
-        'endless',
-        'gauntlet',
-        'marathon',
-        'speedup',
-        'sprint',
-      ])
+      expect([...modes].sort()).toEqual(['endless', 'gauntlet', 'marathon', 'speedup', 'sprint'])
     })
   }
 })

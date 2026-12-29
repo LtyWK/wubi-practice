@@ -93,6 +93,16 @@ describe('LevelSelectView climbing 关卡', () => {
     expect(fresh!.text()).toContain('进度 0/70 组')
     expect(fresh!.text()).toContain('未开始')
   })
+
+  it('词组爬坡卡片按词计组：常用二字词200 为每组 10 词、每关 20 组', () => {
+    unlockStage('s5')
+    const wrapper = mount(LevelSelectView)
+    const cards = wrapper.findAll('button.card')
+    const wordCard = cards.find((b) => b.text().includes('常用二字词200·一'))
+    expect(wordCard).toBeTruthy()
+    expect(wordCard!.text()).toContain('每组 10 词 · 通关速度 35/50/70 可选')
+    expect(wordCard!.text()).toContain('进度 0/20 组')
+  })
 })
 
 describe('LevelSelectView 挑战关卡', () => {

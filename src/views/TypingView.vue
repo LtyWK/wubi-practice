@@ -269,65 +269,6 @@ async function loadArraySource(source: TypingSource): Promise<string[]> {
   return []
 }
 
-/** 按 7:2:1 权重从二/三/四字词中抽取不重复的 count 个词（种子随机，综合抽样用） */
-function sampleMixedWords(words: WordsTable, count: number, rand: () => number): string[] {
-  const pools = [
-    { list: words.words2, weight: 7 },
-    { list: words.words3, weight: 2 },
-    { list: words.words4, weight: 1 },
-  ].filter((pool) => pool.list.length > 0)
-  if (pools.length === 0) return []
-  const totalWeight = pools.reduce((sum, pool) => sum + pool.weight, 0)
-  const picked: string[] = []
-  const seen = new Set<string>()
-  let guard = count * 60
-  while (picked.length < count && guard > 0) {
-    guard -= 1
-    let roll = rand() * totalWeight
-    let pool = pools[pools.length - 1]
-    for (const candidate of pools) {
-      roll -= candidate.weight
-      if (roll <= 0) {
-        pool = candidate
-        break
-      }
-    }
-    const word = pool.list[Math.floor(rand() * pool.list.length)]
-    if (seen.has(word)) continue
-    seen.add(word)
-    picked.push(word)
-  }
-  return picked
-}
-
-/**
- * 数组源综合目标（普通跟打，全键位综合形式）：
- * 每次进入从全源池随机抽取 sample 个字/词（不重复）；词组以不换行空格分隔显示。
- */
-async function buildArrayTarget(
-  cfgValue: TypingConfig,
-): Promise<{ chars: string[]; items: DisplayItem[] | null }> {
-  const count = cfgValue.sample ?? 200
-  if (cfgValue.source === 'words-mix') {
-    const words = await loadWords()
-    const picked = sampleMixedWords(words, count, Math.random)
-    const chars: string[] = []
-    const items: DisplayItem[] = []
-    for (const word of picked) {
-      if (items.length > 0) items.push({ kind: 'punct', char: '\u00a0' })
-      for (const char of word) {
-        items.push({ kind: 'char', char, index: chars.length })
-        chars.push(char)
-      }
-    }
-    return { chars, items }
-  }
-  const pool = await loadArraySource(cfgValue.source)
-  const [start, end] = cfgValue.range ?? [0, pool.length]
-  const chars = shuffleWith(pool.slice(start, end), Math.random).slice(0, count)
-  return { chars, items: null }
-}
-
 async function loadChosenArticles(ids: string[] | undefined): Promise<Article[]> {
   const articles = await loadArticles()
   return (ids ?? [])
@@ -498,14 +439,34 @@ const climbGroups = computed<string[][]>(() => {
   return groups
 })
 const totalGroups = computed(() => climbGroups.value.length)
+const isWordClimb = computed(
+  () =>
+    isClimb.value &&
+    (config.value?.source === 'words2' ||
+      config.value?.source === 'words3' ||
+      config.value?.source === 'words4'),
+)
 const climbSourceUnit = computed(() =>
   config.value?.source === 'common3500' ? '字' : '词',
 )
 
-/** 每组目标：组内条目每次开始随机排序（重来 / 回打均换序），避免背固定字序；词组保持词内顺序 */
-function groupChars(index: number): string[] {
-  const items = climbGroups.value[index] ?? []
-  return shuffle(items).flatMap((item) => [...item])
+/** 组内条目顺序：每次开始随机排序（重来 / 回打均换序），避免背固定字序；词组保持词内顺序 */
+function groupItems(index: number): string[] {
+  return shuffle(climbGroups.value[index] ?? [])
+}
+
+/** 词组目标：词与词之间以空格分隔显示（沿用「常用词综合 200」样式），词内字符保持连续 */
+function buildWordTarget(items: string[]): { chars: string[]; items: DisplayItem[] } {
+  const chars: string[] = []
+  const display: DisplayItem[] = []
+  items.forEach((word, index) => {
+    if (index > 0) display.push({ kind: 'punct', char: ' ' })
+    for (const char of word) {
+      display.push({ kind: 'char', char, index: chars.length })
+      chars.push(char)
+    }
+  })
+  return { chars, items: display }
 }
 
 function rememberGroupBest(index: number, speed: number): void {
@@ -519,7 +480,13 @@ function startGroup(index: number): void {
   if (index < 0 || index >= totalGroups.value) return
   currentGroup.value = index
   groupIsReview.value = index < groupIndex.value
-  startTarget(groupChars(index))
+  const items = groupItems(index)
+  if (isWordClimb.value) {
+    const built = buildWordTarget(items)
+    startTarget(built.chars, built.items)
+  } else {
+    startTarget(items.flatMap((item) => [...item]))
+  }
 }
 
 function onSelectGroup(index: number): void {
@@ -773,15 +740,12 @@ function finishMarathon(): void {
 }
 
 async function setupMarathon(cfgValue: TypingConfig): Promise<boolean> {
-  // 文章源：保留标点排版；数组源（综合关）：每次进入随机抽样 200 字/词，一次打完
-  const built =
-    cfgValue.source === 'article'
-      ? buildDisplay(
-          (await loadChosenArticles(cfgValue.articleIds))
-            .map((article) => article.paragraphs.join('\n'))
-            .join('\n'),
-        )
-      : await buildArrayTarget(cfgValue)
+  // 文章源：保留标点与段落排版
+  const built = buildDisplay(
+    (await loadChosenArticles(cfgValue.articleIds))
+      .map((article) => article.paragraphs.join('\n'))
+      .join('\n'),
+  )
   if (built.chars.length === 0) {
     router.replace('/')
     return false
@@ -1162,13 +1126,16 @@ const displayItems = computed<DisplayItem[]>(
     session.value.target.map((char, index) => ({ kind: 'char' as const, char, index })),
 )
 
-/** 网格布局（爬坡 / 毕业综合）：与文本面板网格一致，不提供对齐切换 */
-const isGridLayout = computed(() => isClimb.value || mode.value === 'gauntlet')
+/** 网格布局（S4 单字爬坡 / 毕业综合）：与文本面板网格一致，不提供对齐切换；词组爬坡用流式排布 */
+const isGridLayout = computed(
+  () => (isClimb.value && !isWordClimb.value) || mode.value === 'gauntlet',
+)
 
 /** 文本对齐（全局设置，与编码练习关共用）：仅流式布局生效 */
 const targetClasses = computed(() => ({
   'typing__target--grid': isGridLayout.value,
   'typing__target--flow': !isGridLayout.value,
+  'typing__target--words': isWordClimb.value,
   'typing__flow--center': !isGridLayout.value && align.value === 'center',
   'typing__flow--left': !isGridLayout.value && align.value === 'left',
 }))
@@ -1724,6 +1691,12 @@ onUnmounted(() => {
   letter-spacing: 0.12em;
   word-break: break-all;
   overflow-wrap: anywhere;
+}
+
+/* 词组爬坡：行末在词间空格处换行，词内汉字不拆行 */
+.typing__target--words {
+  word-break: keep-all;
+  overflow-wrap: normal;
 }
 
 .typing__target--grid {

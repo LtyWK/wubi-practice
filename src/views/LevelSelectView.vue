@@ -52,10 +52,11 @@ function climbProgress(level: LevelConfig): ClimbProgress {
   return { total, done, best }
 }
 
-/** climb 达标要求：每组 N 字，通关速度可在练习页内切换档位 */
+/** climb 达标要求：每组 N 字（词组关为 N 词），通关速度可在练习页内切换档位 */
 function climbReqText(level: LevelConfig): string {
   const size = level.typing?.groupSize ?? 10
-  return `每组 ${size} 字 · 通关速度 35/50/70 可选`
+  const unit = level.typing?.source === 'common3500' ? '字' : '词'
+  return `每组 ${size} ${unit} · 通关速度 35/50/70 可选`
 }
 
 /** typing 关规则文案：climb 用组规则，挑战模式按 mode 生成简短标签 */

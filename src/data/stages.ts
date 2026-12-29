@@ -72,12 +72,10 @@ function intro(id: string, title: string, paragraphs: string[]): LevelConfig {
   }
 }
 
-/** 跟打器关卡的总量（展示用）：climb 取抽样量或切片跨度，gauntlet 累加各段，其余按目标/预生成量 */
+/** 跟打器关卡的总量（展示用）：climb 取切片跨度（单字为字数、词组为词数），gauntlet 累加各段，其余按目标/预生成量 */
 function typingLength(cfg: TypingConfig): number {
   if (cfg.mode === 'climb') {
-    if (cfg.sample !== undefined) return cfg.sample
-    // words3 / words4 不传 range，全量各 200；common3500 与 words2 按切片跨度
-    return cfg.range ? cfg.range[1] - cfg.range[0] : 200
+    return cfg.range ? cfg.range[1] - cfg.range[0] : 0
   }
   if (cfg.mode === 'gauntlet') {
     return (cfg.segments ?? []).reduce((sum, seg) => {
@@ -85,8 +83,7 @@ function typingLength(cfg: TypingConfig): number {
       return sum + (seg.count ?? span)
     }, 0)
   }
-  // marathon 数组源（综合关）用抽样题量；其余按目标字数或预生成量
-  return cfg.sample ?? cfg.charTarget ?? cfg.poolSize ?? 0
+  return cfg.charTarget ?? cfg.poolSize ?? 0
 }
 
 /**
@@ -119,8 +116,45 @@ const NA = ['y', 'u', 'i', 'o', 'p']
 const ZHE = ['n', 'b', 'v', 'c', 'x']
 const ALL_KEYS = [...HENG, ...SHU, ...PIE, ...NA, ...ZHE]
 
+/** S5 词组爬坡：词库按 200 词一关切分（与 scripts/build-words.ts 的分层词库对齐） */
+const WORD_CLIMB_SOURCES = [
+  { length: 2, label: '二', source: 'words2', total: 2000 },
+  { length: 3, label: '三', source: 'words3', total: 1000 },
+  { length: 4, label: '四', source: 'words4', total: 1000 },
+] as const
+const WORD_CLIMB_LEVEL_SIZE = 200
+const CN_ORDINALS = ['一', '二', '三', '四', '五', '六', '七', '八', '九', '十']
+
+/** 生成 S5 词组爬坡关卡：常用二字词200 ×10、常用三字词200 ×5、常用四字词200 ×5 */
+function wordClimbLevels(): LevelConfig[] {
+  const levels: LevelConfig[] = []
+  for (const group of WORD_CLIMB_SOURCES) {
+    const count = group.total / WORD_CLIMB_LEVEL_SIZE
+    for (let i = 0; i < count; i += 1) {
+      const start = i * WORD_CLIMB_LEVEL_SIZE
+      const end = start + WORD_CLIMB_LEVEL_SIZE
+      levels.push(
+        typing(
+          `s5-words${group.length}-${i + 1}`,
+          `常用${group.label}字词200·${CN_ORDINALS[i]}`,
+          {
+            mode: 'climb',
+            source: group.source,
+            range: [start, end],
+            groupSize: 10,
+            groupSpeed: 50,
+          },
+          60,
+          0,
+        ),
+      )
+    }
+  }
+  return levels
+}
+
 /**
- * V3 关卡体系：6 阶段 / 43 小关。
+ * V3 关卡体系：6 阶段 / 55 小关。
  *
  * 训练量设计依据（单次练习约 3–6 分钟，达到有效肌肉记忆时长）：
  * - 字根关：单区 200 题（每键约 40 次）；全键位综合 300 题（每键约 12 次）
@@ -130,8 +164,9 @@ const ALL_KEYS = [...HENG, ...SHU, ...PIE, ...NA, ...ZHE]
  * - 二级简码五区关：题量 = 池大小（各取 86/98 较大值），一轮即可覆盖整个池
  * - S2 通关速度门槛整体控制在 20–30 字/分（新手友好，随关卡推进递增）
  * - S3 识别码关：全码基础各 100 题；识别码分型按 86/98 池较大值定题量（250/210/170），随机取样即可
- * - S4/S5 爬坡关：10 字（词）一组、组达标速度档 35/50/70（默认 50），逐组推进并保存进度
- * - S4/S5 综合关（s4-common-mix* / s5-words-mix）：全键位综合形式（普通跟打）——每次进入在指定范围内随机抽取 200 题，一次打完结算
+ * - S4 常用字爬坡：5 关 × 700 字，10 字一组、速度档 35/50/70（默认 50），逐组推进并保存进度
+ * - S5 词组爬坡：按词长与词频分层词库（二字 2000 / 三字 1000 / 四字 1000）每 200 词一关，
+ *   共 20 关（二字 10、三字 5、四字 5），10 词一组，词组以空格分隔流式显示
  * - S6 挑战关：限时冲刺 / 逐段提速 / 耐力 / 无尽 / 公文 / 混合段落
  * - 教学关（intro）：纯阅读，阅读完毕即达标
  *
@@ -368,73 +403,14 @@ export const STAGES: StageConfig[] = [
         60,
         0,
       ),
-      // 综合关：全键位综合形式（普通跟打）——按常用程度把 3500 字均分为上/中/下三段，
-      // 每次进入在对应频段内随机抽取 200 字，一次打完按速度与正确率结算
-      typing(
-        's4-common-mix',
-        '常用字综合 200·上',
-        { mode: 'marathon', source: 'common3500', range: [0, 1167], sample: 200 },
-        50,
-        0.9,
-      ),
-      typing(
-        's4-common-mix-mid',
-        '常用字综合 200·中',
-        { mode: 'marathon', source: 'common3500', range: [1167, 2334], sample: 200 },
-        50,
-        0.9,
-      ),
-      typing(
-        's4-common-mix-low',
-        '常用字综合 200·下',
-        { mode: 'marathon', source: 'common3500', range: [2334, 3500], sample: 200 },
-        50,
-        0.9,
-      ),
     ],
   },
   {
     id: 's5',
     title: '词组爬坡',
-    description: '常用二/三/四字词十连一组，速度档 35/50/70 可选',
-    levels: [
-      typing(
-        's5-words2-a',
-        '常用二字词·上',
-        { mode: 'climb', source: 'words2', range: [0, 500], groupSize: 10, groupSpeed: 50 },
-        60,
-        0,
-      ),
-      typing(
-        's5-words2-b',
-        '常用二字词·下',
-        { mode: 'climb', source: 'words2', range: [500, 1000], groupSize: 10, groupSpeed: 50 },
-        60,
-        0,
-      ),
-      typing(
-        's5-words3',
-        '常用三字词',
-        { mode: 'climb', source: 'words3', groupSize: 10, groupSpeed: 50 },
-        60,
-        0,
-      ),
-      typing(
-        's5-words4',
-        '常用四字词',
-        { mode: 'climb', source: 'words4', groupSize: 10, groupSpeed: 50 },
-        60,
-        0,
-      ),
-      // 综合关：全键位综合形式（普通跟打）——按 7:2:1 从二/三/四字词随机抽取 200 词，一次打完按速度与正确率结算
-      typing(
-        's5-words-mix',
-        '常用词综合 200',
-        { mode: 'marathon', source: 'words-mix', sample: 200 },
-        50,
-        0.9,
-      ),
-    ],
+    description:
+      '常用二/三/四字词每关 200 词十连一组，词组空格分隔、词不拆行，速度档 35/50/70 可选',
+    levels: wordClimbLevels(),
   },
   {
     id: 's6',

@@ -1,7 +1,7 @@
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
-import { loadArticles, loadCommon3500, loadWords } from '@/data/loader'
+import { loadArticles, loadWords } from '@/data/loader'
 import { useFreeText } from '@/composables/useFreeText'
 import { useSave } from '@/composables/useSave'
 import TypingView from './TypingView.vue'
@@ -14,14 +14,14 @@ vi.mock('vue-router', () => ({
   useRouter: () => routerMock,
 }))
 
-const { unlockStage, resetAll, getLevelResult } = useSave()
+const { unlockStage, resetAll, getLevelResult, getTypingProgress } = useSave()
 const { setFreeText } = useFreeText()
 
 let wrapper: VueWrapper | null = null
 
 beforeAll(async () => {
   // 预加载数据：避免假定时器下真实动态 import 尚未完成导致等待超时
-  await Promise.all([loadArticles(), loadCommon3500(), loadWords()])
+  await Promise.all([loadArticles(), loadWords()])
 })
 
 beforeEach(() => {
@@ -167,79 +167,49 @@ describe('TypingView 挑战模式（S6）', () => {
     expect(getLevelResult('s6-sprint-poem')?.passed).toBe(false)
   }, 20000)
 
-  it('常用字综合 200·上：最常用频段内随机抽样、一次打完按速度与正确率达标', async () => {
-    routeRef.params.id = 's4-common-mix'
-    unlockStage('s4')
-    const view = mount(TypingView)
-    wrapper = view
-    await waitFor(() => view.findAll('.tv-char').length === 200, '综合目标加载')
-
-    const chars = targetChars(view)
-    expect(chars).toHaveLength(200)
-    expect(new Set(chars).size).toBe(200) // 随机抽样不重复
-    // 仅从最常用 1/3 频段（前 1167 字）抽取
-    const common = await loadCommon3500()
-    const top = new Set(common.slice(0, 1167))
-    expect(chars.every((char) => top.has(char))).toBe(true)
-
-    feed(view, chars[0])
-    await nextTick()
-    await vi.advanceTimersByTimeAsync(1000)
-    feed(view, chars.slice(1).join(''))
-    await nextTick()
-
-    expect(view.find('.result').exists()).toBe(true)
-    expect(view.find('.result__pass--ok').exists()).toBe(true)
-    expect(getLevelResult('s4-common-mix')?.passed).toBe(true)
-  }, 20000)
-
-  it('常用字综合 200 上/中/下：按常用程度三段分别抽题', async () => {
-    unlockStage('s4')
-    const common = await loadCommon3500()
-    const segments = [
-      { id: 's4-common-mix', pool: common.slice(0, 1167) },
-      { id: 's4-common-mix-mid', pool: common.slice(1167, 2334) },
-      { id: 's4-common-mix-low', pool: common.slice(2334, 3500) },
+  it('常用二字词200/三字词200/四字词200：词间空格分隔、流式排布且每组 10 词按切片取词', async () => {
+    unlockStage('s5')
+    const words = await loadWords()
+    const cases = [
+      { id: 's5-words2-1', size: 2, pool: words.words2.slice(0, 200) },
+      { id: 's5-words3-1', size: 3, pool: words.words3.slice(0, 200) },
+      { id: 's5-words4-1', size: 4, pool: words.words4.slice(0, 200) },
     ]
-    for (const segment of segments) {
-      routeRef.params.id = segment.id
+    for (const item of cases) {
+      routeRef.params.id = item.id
       const view = mount(TypingView)
       wrapper = view
-      await waitFor(() => view.findAll('.tv-char').length === 200, `${segment.id} 目标加载`)
+      await waitFor(
+        () => view.findAll('.tv-char').length === 10 * item.size,
+        `${item.id} 第一组加载`,
+      )
+
+      // 词组以空格分隔，10 词一组共 9 个分隔符；流式布局而非 10 列网格
+      expect(view.findAll('.tv-punct'), item.id).toHaveLength(9)
+      expect(view.find('.typing__target--words').exists(), item.id).toBe(true)
+      expect(view.find('.typing__target--flow').exists(), item.id).toBe(true)
+      expect(view.find('.typing__target--grid').exists(), item.id).toBe(false)
+      expect(view.find('.typing__mode').text(), item.id).toContain('每组 10 词')
 
       const chars = targetChars(view)
-      const allowed = new Set(segment.pool)
-      expect(chars, segment.id).toHaveLength(200)
-      expect(new Set(chars).size, `${segment.id} 抽样不重复`).toBe(200)
-      expect(
-        chars.every((char) => allowed.has(char)),
-        `${segment.id} 抽到了其他频段的字`,
-      ).toBe(true)
+      const allowed = new Set(item.pool)
+      for (let offset = 0; offset < chars.length; offset += item.size) {
+        const word = chars.slice(offset, offset + item.size).join('')
+        expect(allowed.has(word), `${item.id} 词组 ${word}`).toBe(true)
+      }
+
+      // 首组达标写入进度
+      feed(view, chars[0])
+      await nextTick()
+      await vi.advanceTimersByTimeAsync(1000)
+      feed(view, chars.slice(1).join(''))
+      await nextTick()
+      expect(view.find('.typing__banner').text(), item.id).toContain('达标')
+      expect(getTypingProgress(item.id)?.groupIndex, item.id).toBe(1)
 
       wrapper?.unmount()
       wrapper = null
     }
-  }, 20000)
-
-  it('常用词综合 200：词间分隔显示、随机抽取 200 词、一次打完结算', async () => {
-    routeRef.params.id = 's5-words-mix'
-    unlockStage('s5')
-    const view = mount(TypingView)
-    wrapper = view
-    await waitFor(() => view.findAll('.tv-char').length > 200, '词组目标加载')
-
-    const chars = targetChars(view)
-    expect(chars.length).toBeGreaterThan(200) // 200 个词的合计字数多于 200
-    expect(view.findAll('.tv-punct')).toHaveLength(199) // 200 个词之间的分隔
-
-    feed(view, chars[0])
-    await nextTick()
-    await vi.advanceTimersByTimeAsync(2000)
-    feed(view, chars.slice(1).join(''))
-    await nextTick()
-
-    expect(view.find('.result').exists()).toBe(true)
-    expect(getLevelResult('s5-words-mix')?.passed).toBe(true)
   }, 20000)
 
   it('自由模式：完成后显示结算面板且不展示达标徽章', async () => {
