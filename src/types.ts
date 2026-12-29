@@ -89,11 +89,9 @@ export interface TypingConfig {
   source: TypingSource
   /** article 源：篇目 id 列表（多篇按序串接） */
   articleIds?: string[]
-  /** 数组源：切片范围 [start, end)（缺省为全量） */
+  /** 数组源：切片范围 [start, end)（缺省为全量；词组关按词数） */
   range?: [number, number]
-  /** 数组源综合抽样题量（marathon 综合关：每次进入随机抽题；可配合 range 限定频段，缺省覆盖全量） */
-  sample?: number
-  /** climb：每组字数（默认 10） */
+  /** climb：每组条数（默认 10；单字关为字数，词组关为词数） */
   groupSize?: number
   /** climb：组达标速度（字/分，默认 60） */
   groupSpeed?: number
@@ -294,12 +292,14 @@ export interface SaveV2 {
   records?: TypingRecords
 }
 
-/** 词组表（由 scripts/build-words.ts 生成，方案共用） */
+/** 词组练习库（由 scripts/build-words.ts 基于 RIME98 词库与词频分层生成） */
 export interface WordsTable {
-  /** 常用二字词（权重降序） */
+  /** 常用二字词（词频升序，2000 词） */
   words2: string[]
-  /** 常用三字词（权重降序） */
+  /** 常用三字词（词频升序，1000 词） */
   words3: string[]
-  /** 常用四字词（权重降序） */
+  /** 常用四字词（词频升序，1000 词） */
   words4: string[]
+  /** 词 → 校验通过的 98 版五笔编码（四位） */
+  codes: Record<string, string>
 }

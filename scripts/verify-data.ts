@@ -52,6 +52,7 @@ interface WordsTable {
   words2: string[]
   words3: string[]
   words4: string[]
+  codes: Record<string, string>
 }
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -160,24 +161,54 @@ function verify(scheme: Scheme): boolean {
     )
   }
 
-  // ⑤ 词组表：数量 / 纯汉字 / 去重 / 黑名单
+  // ⑤ 词组练习库：数量 / 词长 / 纯汉字 / 去重 / 黑名单 / 98 编码校验
   const wordIssues: string[] = []
-  const EXPECT: { key: keyof WordsTable; count: number }[] = [
-    { key: 'words2', count: 1000 },
-    { key: 'words3', count: 200 },
-    { key: 'words4', count: 200 },
+  const EXPECT: { key: 'words2' | 'words3' | 'words4'; count: number; length: number }[] = [
+    { key: 'words2', count: 2000, length: 2 },
+    { key: 'words3', count: 1000, length: 3 },
+    { key: 'words4', count: 1000, length: 4 },
   ]
-  for (const { key, count } of EXPECT) {
+  const words98 = readJson<Record<string, CharEntry>>(
+    resolve(ROOT, 'src/data/generated/wubi98/chars.json'),
+  )
+  const expectedCode = (word: string): string | null => {
+    const chars = [...word]
+    const full = chars.map((ch) => words98[ch]?.code)
+    if (full.some((code) => !code || code.length < 2)) return null
+    if (chars.length === 2) return `${full[0]!.slice(0, 2)}${full[1]!.slice(0, 2)}`
+    if (chars.length === 3) return `${full[0]![0]}${full[1]![0]}${full[2]!.slice(0, 2)}`
+    return `${full[0]![0]}${full[1]![0]}${full[2]![0]}${full[3]![0]}`
+  }
+  let codeChecked = 0
+  for (const { key, count, length } of EXPECT) {
     const list = words[key]
     if (list.length !== count) wordIssues.push(`${key} 长度 ${list.length}（要求 ${count}）`)
     const bad = list.filter((w) => !/^[\u4e00-\u9fff]+$/.test(w))
     if (bad.length) wordIssues.push(`${key} 含非纯汉字：${bad.slice(0, 5).join(' ')}`)
+    const wrongLen = list.filter((w) => [...w].length !== length)
+    if (wrongLen.length)
+      wordIssues.push(`${key} 含非 ${length} 字词：${wrongLen.slice(0, 5).join(' ')}`)
     const dup = list.length - new Set(list).size
     if (dup > 0) wordIssues.push(`${key} 重复 ${dup} 个`)
+    for (const word of list) {
+      const code = words.codes[word]
+      const expected = expectedCode(word)
+      if (!code) {
+        wordIssues.push(`${key} 缺少编码：${word}`)
+        break
+      }
+      if (!/^[a-z]{4}$/.test(code) || code !== expected) {
+        wordIssues.push(`${key} 编码校验失败：${word} ${code}（期望 ${expected ?? '无'}）`)
+        break
+      }
+      codeChecked += 1
+    }
   }
-  const hits = [...new Set([...words.words2, ...words.words3, ...words.words4])].filter((w) =>
-    WORD_BLACKLIST.includes(w),
-  )
+  const allWords = [...new Set([...words.words2, ...words.words3, ...words.words4])]
+  if (Object.keys(words.codes).length !== allWords.length) {
+    wordIssues.push(`编码表条目数 ${Object.keys(words.codes).length}（要求 ${allWords.length}）`)
+  }
+  const hits = allWords.filter((w) => WORD_BLACKLIST.includes(w))
   if (hits.length) wordIssues.push(`命中黑名单：${hits.join(' ')}`)
 
   console.log(`=== ${scheme} 数据校验 ===`)
@@ -192,7 +223,7 @@ function verify(scheme: Scheme): boolean {
     `④ 常用 3500 字：${commonIssues.length === 0 ? '通过' : `异常（${commonIssues.join('; ')}）`}`,
   )
   console.log(
-    `⑤ 词组表：${wordIssues.length === 0 ? '通过' : `异常（${wordIssues.join('; ')}）`}`,
+    `⑤ 词组练习库：${wordIssues.length === 0 ? `通过（98 编码校验 ${codeChecked} 条）` : `异常（${wordIssues.join('; ')}）`}`,
   )
 
   // ④ 抽样
